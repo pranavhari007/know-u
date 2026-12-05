@@ -18,6 +18,7 @@ app.use(
   cors({
     origin: env.clientOrigin.split(',').map((o) => o.trim()),
     credentials: true,
+    exposedHeaders: ['Date'],
   })
 );
 app.use(express.json({ limit: '2mb' }));

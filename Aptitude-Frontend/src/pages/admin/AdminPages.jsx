@@ -18,6 +18,7 @@ import { ErrorBanner, LoadingState } from '../../components/ui/StateViews';
 
 export { default as AdminQuestionBankPage } from './AdminQuestionBankPage';
 export { default as AdminImportQuestionsPage } from './AdminImportQuestionsPage';
+export { default as AdminMockTestsPage } from './AdminMockTestsPage';
 
 export function AdminOverviewPage() {
   const [stats, setStats] = useState(null);
@@ -181,69 +182,6 @@ export function AdminTopicsPage() {
             <Badge tone="blue">{t.category?.name}</Badge>
             <h3 className="mt-2 font-bold text-slate-900">{t.name}</h3>
             <p className="mt-1 text-xs text-slate-600">{t.description}</p>
-          </Card>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-export function AdminMockTestsPage() {
-  const [tests, setTests] = useState([]);
-  const [title, setTitle] = useState('');
-  const [durationMinutes, setDurationMinutes] = useState(30);
-  const [totalQuestions, setTotalQuestions] = useState(25);
-  const [totalMarks, setTotalMarks] = useState(25);
-  const [error, setError] = useState('');
-
-  const load = () => {
-    apiRequest('/admin/mock-tests').then((r) => setTests(r.data || [])).catch((e) => setError(e.message));
-  };
-
-  useEffect(load, []);
-
-  const handleAdd = async (e) => {
-    e.preventDefault();
-    setError('');
-    try {
-      await apiRequest('/admin/mock-tests', {
-        method: 'POST',
-        body: JSON.stringify({
-          title,
-          durationMinutes: Number(durationMinutes),
-          totalQuestions: Number(totalQuestions),
-          totalMarks: Number(totalMarks),
-          description: 'Created from Admin Console',
-        }),
-      });
-      setTitle('');
-      load();
-    } catch (err) {
-      setError(err.message);
-    }
-  };
-
-  return (
-    <div className="space-y-6">
-      <h2 className="text-2xl font-bold text-slate-900">Mock Test Management</h2>
-      <ErrorBanner message={error} />
-      <Card>
-        <form onSubmit={handleAdd} className="grid grid-cols-1 sm:grid-cols-5 gap-3">
-          <input required placeholder="Mock Test Title" value={title} onChange={(e) => setTitle(e.target.value)} className="sm:col-span-2 px-3 py-2 text-sm border border-slate-300 rounded-lg" />
-          <input type="number" min={5} value={durationMinutes} onChange={(e) => setDurationMinutes(e.target.value)} placeholder="Mins" className="px-3 py-2 text-sm border border-slate-300 rounded-lg" />
-          <input type="number" min={1} value={totalQuestions} onChange={(e) => setTotalQuestions(e.target.value)} placeholder="Questions" className="px-3 py-2 text-sm border border-slate-300 rounded-lg" />
-          <Button type="submit"><Plus className="w-4 h-4" /> Create Test</Button>
-        </form>
-      </Card>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {tests.map((t) => (
-          <Card key={t._id}>
-            <div className="flex items-center justify-between">
-              <Badge tone={t.isPublished ? 'teal' : 'slate'}>{t.isPublished ? 'Published' : 'Draft'}</Badge>
-              <span className="text-xs font-mono-metric text-slate-500">{t.durationMinutes} mins</span>
-            </div>
-            <h3 className="mt-2 font-bold text-slate-900">{t.title}</h3>
-            <p className="mt-1 text-xs text-slate-600">{t.totalQuestions} Questions · {t.totalMarks} Marks</p>
           </Card>
         ))}
       </div>

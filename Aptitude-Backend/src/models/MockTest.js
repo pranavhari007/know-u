@@ -88,6 +88,14 @@ const mockTestSchema = new mongoose.Schema(
         ref: 'Question',
       },
     ],
+    selectionCriteria: {
+      categories: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Category' }],
+      topics: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Topic' }],
+      difficulties: [{ type: String, enum: ['easy', 'medium', 'hard'] }],
+      shuffleQuestions: { type: Boolean, default: true },
+      shuffleOptions: { type: Boolean, default: false },
+    },
+    isArchived: { type: Boolean, default: false, index: true },
     companyTags: {
       type: [String],
       default: [],

@@ -22,6 +22,9 @@ import {
   StudentRecommendedPage,
   StudentTopicAnalysisPage,
 } from './pages/student/StudentPages';
+import StudentTestInstructionsPage from './pages/student/StudentTestInstructionsPage';
+import StudentTestRunnerPage from './pages/student/StudentTestRunnerPage';
+import StudentTestResultPage from './pages/student/StudentTestResultPage';
 
 import {
   AdminCategoriesPage,
@@ -61,12 +64,24 @@ export default function App() {
           >
             <Route index element={<StudentOverviewPage />} />
             <Route path="tests" element={<StudentMockTestsPage />} />
+            <Route path="tests/:testId" element={<StudentTestInstructionsPage />} />
+            <Route path="attempts/:attemptId/result" element={<StudentTestResultPage />} />
             <Route path="history" element={<StudentHistoryPage />} />
             <Route path="analytics" element={<StudentAnalyticsPage />} />
             <Route path="topics" element={<StudentTopicAnalysisPage />} />
             <Route path="recommended" element={<StudentRecommendedPage />} />
             <Route path="profile" element={<StudentProfilePage />} />
           </Route>
+
+          {/* Distraction-Free Timed Mock Test Runner */}
+          <Route
+            path="/student/attempts/:attemptId"
+            element={
+              <ProtectedRoute allowedRoles={['student', 'admin']}>
+                <StudentTestRunnerPage />
+              </ProtectedRoute>
+            }
+          />
 
           {/* Protected Admin Dashboard */}
           <Route

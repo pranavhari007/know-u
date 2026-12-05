@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Clock, FileText, ShieldAlert } from 'lucide-react';
+import { Clock, FileText } from 'lucide-react';
 import { apiRequest } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
 import Card from '../../components/ui/Card';
@@ -9,7 +9,7 @@ import Button from '../../components/ui/Button';
 import { EmptyState, ErrorBanner, LoadingState } from '../../components/ui/StateViews';
 
 export default function MockTestsPage() {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, user } = useAuth();
   const [tests, setTests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -38,22 +38,14 @@ export default function MockTestsPage() {
           <Badge tone="indigo">Assessment Catalog</Badge>
           <h1 className="mt-2 text-3xl font-bold text-slate-900">Available Mock Tests</h1>
           <p className="mt-1.5 text-sm sm:text-base text-slate-600">
-            Inspect test duration, marking schemes, and sectional structure.
+            Inspect test duration, marking schemes, and launch timed mock assessments.
           </p>
         </div>
         {!isAuthenticated && (
           <Link to="/register">
-            <Button variant="primary" size="sm">Register to Save Progress</Button>
+            <Button variant="primary" size="sm">Register to Take Tests</Button>
           </Link>
         )}
-      </div>
-
-      <div className="flex items-start gap-2.5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs sm:text-sm text-blue-900">
-        <ShieldAlert className="w-4 h-4 mt-0.5 shrink-0 text-blue-700" />
-        <span>
-          <strong>Phase 1 Catalog Preview:</strong> Test blueprints and metadata are live. The interactive
-          timed exam runner will launch in Phase 2.
-        </span>
       </div>
 
       <ErrorBanner message={error} onRetry={loadTests} />
@@ -100,9 +92,27 @@ export default function MockTestsPage() {
                     <FileText className="w-3.5 h-3.5 text-slate-400" /> {test.totalQuestions} Qs / {test.totalMarks} Marks
                   </span>
                 </div>
-                <Button size="sm" variant="subtle" disabled title="Interactive test runner launches in Phase 2">
-                  Phase 2 Runner
-                </Button>
+                {isAuthenticated ? (
+                  user?.role === 'student' ? (
+                    <Link to={`/student/tests/${test._id}`}>
+                      <Button size="sm" variant="primary">
+                        Start Test →
+                      </Button>
+                    </Link>
+                  ) : (
+                    <Link to="/admin/mock-tests">
+                      <Button size="sm" variant="secondary">
+                        Manage in Admin
+                      </Button>
+                    </Link>
+                  )
+                ) : (
+                  <Link to="/login" state={{ from: `/student/tests/${test._id}` }}>
+                    <Button size="sm" variant="primary">
+                      Sign in to Start →
+                    </Button>
+                  </Link>
+                )}
               </div>
             </Card>
           ))}

@@ -1,5 +1,11 @@
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
+let serverTimeOffsetMs = 0;
+
+export function getServerNowMs() {
+  return Date.now() + serverTimeOffsetMs;
+}
+
 export class ApiError extends Error {
   constructor(message, status, details = null) {
     super(message);
@@ -25,6 +31,14 @@ export async function apiRequest(endpoint, options = {}) {
     ...options,
     headers,
   });
+
+  const serverDateHeader = response.headers.get('date');
+  if (serverDateHeader) {
+    const serverMs = Date.parse(serverDateHeader);
+    if (Number.isFinite(serverMs)) {
+      serverTimeOffsetMs = serverMs - Date.now();
+    }
+  }
 
   const payload = await response.json().catch(() => ({}));
 

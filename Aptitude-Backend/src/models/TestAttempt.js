@@ -7,6 +7,15 @@ const answerRecordSchema = new mongoose.Schema(
       ref: 'Question',
       required: true,
     },
+    questionText: { type: String, default: '' },
+    options: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    correctAnswer: { type: mongoose.Schema.Types.Mixed },
+    explanation: { type: String, default: '' },
+    marks: { type: Number, default: 1 },
+    negativeMarks: { type: Number, default: 0 },
+    questionType: { type: String, default: 'mcq_single' },
+    topic: { type: mongoose.Schema.Types.ObjectId, ref: 'Topic' },
+    category: { type: mongoose.Schema.Types.ObjectId, ref: 'Category' },
     selectedAnswer: {
       type: mongoose.Schema.Types.Mixed,
       default: null,
@@ -61,6 +70,8 @@ const testAttemptSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    durationMinutes: { type: Number, required: true, min: 1 },
+    negativeMarkingEnabled: { type: Boolean },
     status: {
       type: String,
       enum: ['in_progress', 'submitted', 'timed_out'],
@@ -122,5 +133,6 @@ const testAttemptSchema = new mongoose.Schema(
 
 testAttemptSchema.index({ student: 1, createdAt: -1 });
 testAttemptSchema.index({ student: 1, mockTest: 1, status: 1 });
+testAttemptSchema.index({ student: 1, mockTest: 1 }, { unique: true, partialFilterExpression: { status: 'in_progress' } });
 
 module.exports = mongoose.model('TestAttempt', testAttemptSchema);

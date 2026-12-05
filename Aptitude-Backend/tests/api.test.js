@@ -49,6 +49,15 @@ describe('PrepMetric Backend API Tests', () => {
     assert.equal(body.database, 'connected');
   });
 
+  it('CORS exposes Date only to configured client origins', async () => {
+    const allowedOrigin = (process.env.CLIENT_ORIGIN || 'http://localhost:5173').split(',')[0].trim();
+    const response = await fetch(`${baseUrl}/health`, { headers: { Origin: allowedOrigin } });
+    assert.equal(response.headers.get('access-control-allow-origin'), allowedOrigin);
+    assert.match(response.headers.get('access-control-expose-headers') || '', /(?:^|,\s*)date(?:\s*,|$)/i);
+    const rejectedOrigin = await fetch(`${baseUrl}/health`, { headers: { Origin: 'https://unapproved.example' } });
+    assert.equal(rejectedOrigin.headers.get('access-control-allow-origin'), null);
+  });
+
   it('Public endpoints expose categories, topics, and mock tests without auth', async () => {
     const [catRes, topicRes, testRes] = await Promise.all([
       fetch(`${baseUrl}/categories`),
@@ -252,6 +261,174 @@ describe('PrepMetric Backend API Tests', () => {
     } finally {
       Question.create = create;
     }
+  });
+
+  it('Phase 3 protects answers and scores attempts server-side with ownership and expiry checks', async () => {
+    const auth = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+    const studentAuth = { Authorization: `Bearer ${studentToken}`, 'Content-Type': 'application/json' };
+    const questions = await Question.find({ status: 'published' }).limit(2);
+    assert.equal(questions.length, 2);
+    const create = await fetch(`${baseUrl}/admin/mock-tests`, { method: 'POST', headers: auth, body: JSON.stringify({
+      title: 'Phase 3 scoring test', durationMinutes: 5, totalQuestions: 2, totalMarks: 2,
+      negativeMarkingEnabled: true, questions: questions.map((q) => q._id), isPublished: true,
+    }) });
+    assert.equal(create.status, 201);
+    const test = (await create.json()).data;
+    assert.equal(test.isPublished, false, 'new tests must remain drafts');
+    assert.equal((await fetch(`${baseUrl}/admin/mock-tests/${test._id}/publish`, { method: 'POST', headers: auth })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/admin/mock-tests`, { headers: studentAuth })).status, 403);
+    assert.equal((await fetch(`${baseUrl}/student/mock-tests/${test._id}/start`, { method: 'POST', headers: auth })).status, 403);
+    const started = await fetch(`${baseUrl}/student/mock-tests/${test._id}/start`, { method: 'POST', headers: studentAuth });
+    assert.equal(started.status, 201);
+    const attempt = (await started.json()).data;
+    assert.equal(attempt.answers.length, 2);
+    for (const answer of attempt.answers) {
+      assert.equal(answer.correctAnswer, undefined);
+      assert.equal(answer.explanation, undefined);
+      assert.equal(answer.options.some((option) => 'isCorrect' in option), false);
+    }
+    const other = await fetch(`${baseUrl}/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Other Student', email: 'phase3-other@example.com', password: 'Password123' }) });
+    const otherToken = (await other.json()).data.token;
+    assert.equal((await fetch(`${baseUrl}/student/attempts/${attempt.id}`, { headers: { Authorization: `Bearer ${otherToken}` } })).status, 404);
+    assert.equal((await fetch(`${baseUrl}/student/attempts/${attempt.id}/answers`, { method: 'PUT', headers: studentAuth, body: JSON.stringify({ questionId: '000000000000000000000000', selectedAnswer: 'A' }) })).status, 400);
+    for (const [index, answer] of attempt.answers.entries()) {
+      const question = questions.find((q) => String(q._id) === String(answer.question));
+      const selectedAnswer = index === 0 ? question.correctAnswer : answer.options.find((option) => option.label !== question.correctAnswer).label;
+      const saved = await fetch(`${baseUrl}/student/attempts/${attempt.id}/answers`, { method: 'PUT', headers: studentAuth, body: JSON.stringify({ questionId: answer.question, selectedAnswer }) });
+      assert.equal(saved.status, 200);
+    }
+    const submitted = await fetch(`${baseUrl}/student/attempts/${attempt.id}/submit`, { method: 'POST', headers: studentAuth });
+    assert.equal(submitted.status, 200);
+    const result = (await submitted.json()).data;
+    assert.equal(result.correctCount, 1);
+    assert.equal(result.incorrectCount, 1);
+    assert.equal(result.unansweredCount, 0);
+    assert.equal(result.score, 0.75);
+    assert.equal(result.accuracyPercentage, 50);
+    assert.ok(result.answers.some((a) => a.correctAnswer !== undefined && a.explanation !== undefined));
+    assert.equal((await fetch(`${baseUrl}/student/attempts/${attempt.id}/submit`, { method: 'POST', headers: studentAuth })).status, 409);
+    assert.equal((await fetch(`${baseUrl}/student/attempts/${attempt.id}/answers`, { method: 'PUT', headers: studentAuth, body: JSON.stringify({ questionId: attempt.answers[0].question, selectedAnswer: 'B' }) })).status, 409);
+    assert.equal((await fetch(`${baseUrl}/student/attempts/${attempt.id}`, { headers: studentAuth })).status, 200);
+    assert.equal((await fetch(`${baseUrl}/student/attempts`, { headers: studentAuth })).status, 200);
+
+    const timed = (await (await fetch(`${baseUrl}/student/mock-tests/${test._id}/start`, { method: 'POST', headers: studentAuth })).json()).data;
+    const TestAttempt = require('../src/models/TestAttempt');
+    await TestAttempt.findByIdAndUpdate(timed.id, { startedAt: new Date(Date.now() - 6 * 60 * 1000) });
+    assert.equal((await fetch(`${baseUrl}/student/attempts/${timed.id}/answers`, { method: 'PUT', headers: studentAuth, body: JSON.stringify({ questionId: timed.answers[0].question, selectedAnswer: 'A' }) })).status, 409);
+    assert.equal((await TestAttempt.findById(timed.id)).status, 'timed_out');
+
+    const auto = (await (await fetch(`${baseUrl}/student/mock-tests/${test._id}/start`, { method: 'POST', headers: studentAuth })).json()).data;
+    await TestAttempt.findByIdAndUpdate(auto.id, { startedAt: new Date(Date.now() - 6 * 60 * 1000) });
+    const automatic = await fetch(`${baseUrl}/student/attempts/${auto.id}/submit`, { method: 'POST', headers: studentAuth });
+    assert.equal(automatic.status, 200);
+    assert.equal((await automatic.json()).data.status, 'timed_out');
+  });
+
+  it('serializes concurrent answer saves with submission and scores the accepted answer', async () => {
+    const auth = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+    const studentAuth = { Authorization: `Bearer ${studentToken}`, 'Content-Type': 'application/json' };
+    const question = await Question.findOne({ status: 'published' });
+    assert.ok(question);
+    const wrongOption = question.options.find((option) => option.label !== question.correctAnswer);
+    assert.ok(wrongOption);
+    const create = await fetch(`${baseUrl}/admin/mock-tests`, { method: 'POST', headers: auth, body: JSON.stringify({
+      title: 'Concurrent save and submit', durationMinutes: 5, totalQuestions: 1, totalMarks: question.marks,
+      negativeMarkingEnabled: true, questions: [question._id],
+    }) });
+    const test = (await create.json()).data;
+    assert.equal(create.status, 201);
+    assert.equal((await fetch(`${baseUrl}/admin/mock-tests/${test._id}/publish`, { method: 'POST', headers: auth })).status, 200);
+    const started = await fetch(`${baseUrl}/student/mock-tests/${test._id}/start`, { method: 'POST', headers: studentAuth });
+    const attempt = (await started.json()).data;
+    const accepted = await fetch(`${baseUrl}/student/attempts/${attempt.id}/answers`, { method: 'PUT', headers: studentAuth, body: JSON.stringify({ questionId: question._id, selectedAnswer: question.correctAnswer }) });
+    assert.equal(accepted.status, 200);
+    const [saveResponse, submitResponse] = await Promise.all([
+      fetch(`${baseUrl}/student/attempts/${attempt.id}/answers`, { method: 'PUT', headers: studentAuth, body: JSON.stringify({ questionId: question._id, selectedAnswer: wrongOption.label }) }),
+      fetch(`${baseUrl}/student/attempts/${attempt.id}/submit`, { method: 'POST', headers: studentAuth }),
+    ]);
+    assert.ok([200, 409].includes(saveResponse.status));
+    assert.equal(submitResponse.status, 200);
+    const result = (await submitResponse.json()).data;
+    const expectedAnswer = saveResponse.status === 200 ? wrongOption.label : question.correctAnswer;
+    assert.equal(result.answers[0].selectedAnswer, expectedAnswer);
+    assert.equal(result.correctCount, expectedAnswer === question.correctAnswer ? 1 : 0);
+    assert.equal(result.score, expectedAnswer === question.correctAnswer ? question.marks : -question.negativeMarks);
+    assert.equal((await fetch(`${baseUrl}/student/attempts/${attempt.id}/answers`, { method: 'PUT', headers: studentAuth, body: JSON.stringify({ questionId: question._id, selectedAnswer: question.correctAnswer }) })).status, 409);
+  });
+
+  it('allows only one concurrent submission to finalize an attempt', async () => {
+    const auth = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+    const studentAuth = { Authorization: `Bearer ${studentToken}`, 'Content-Type': 'application/json' };
+    const question = await Question.findOne({ status: 'published' });
+    const create = await fetch(`${baseUrl}/admin/mock-tests`, { method: 'POST', headers: auth, body: JSON.stringify({
+      title: 'Concurrent duplicate submissions', durationMinutes: 5, totalQuestions: 1, totalMarks: question.marks,
+      questions: [question._id],
+    }) });
+    const test = (await create.json()).data;
+    assert.equal(create.status, 201);
+    assert.equal((await fetch(`${baseUrl}/admin/mock-tests/${test._id}/publish`, { method: 'POST', headers: auth })).status, 200);
+    const started = await fetch(`${baseUrl}/student/mock-tests/${test._id}/start`, { method: 'POST', headers: studentAuth });
+    const attempt = (await started.json()).data;
+    const responses = await Promise.all([1, 2].map(() => fetch(`${baseUrl}/student/attempts/${attempt.id}/submit`, { method: 'POST', headers: studentAuth })));
+    assert.deepEqual(responses.map((response) => response.status).sort(), [200, 409]);
+    const result = (await responses.find((response) => response.status === 200).json()).data;
+    assert.equal(result.status, 'submitted');
+    assert.equal(result.unansweredCount, 1);
+    assert.equal(result.score, 0);
+    const detail = await fetch(`${baseUrl}/student/attempts/${attempt.id}`, { headers: studentAuth });
+    assert.equal((await detail.json()).data.score, result.score);
+  });
+
+  it('uses the attempt negative-marking snapshot after test configuration changes', async () => {
+    const auth = { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' };
+    const studentAuth = { Authorization: `Bearer ${studentToken}`, 'Content-Type': 'application/json' };
+    const question = await Question.findOne({ status: 'published' });
+    const wrongOption = question.options.find((option) => option.label !== question.correctAnswer);
+    assert.ok(wrongOption);
+    const create = await fetch(`${baseUrl}/admin/mock-tests`, { method: 'POST', headers: auth, body: JSON.stringify({
+      title: 'Snapshot negative marking', durationMinutes: 5, totalQuestions: 1, totalMarks: question.marks,
+      negativeMarkingEnabled: true, questions: [question._id],
+    }) });
+    const test = (await create.json()).data;
+    assert.equal(create.status, 201);
+    assert.equal((await fetch(`${baseUrl}/admin/mock-tests/${test._id}/publish`, { method: 'POST', headers: auth })).status, 200);
+    const started = await fetch(`${baseUrl}/student/mock-tests/${test._id}/start`, { method: 'POST', headers: studentAuth });
+    const attempt = (await started.json()).data;
+    const snapshot = await require('../src/models/TestAttempt').findById(attempt.id).select('negativeMarkingEnabled');
+    assert.equal(snapshot.negativeMarkingEnabled, true);
+    const saved = await fetch(`${baseUrl}/student/attempts/${attempt.id}/answers`, { method: 'PUT', headers: studentAuth, body: JSON.stringify({ questionId: question._id, selectedAnswer: wrongOption.label }) });
+    assert.equal(saved.status, 200);
+    const edit = await fetch(`${baseUrl}/admin/mock-tests/${test._id}`, { method: 'PUT', headers: auth, body: JSON.stringify({ negativeMarkingEnabled: false }) });
+    assert.equal(edit.status, 200);
+    const submitted = await fetch(`${baseUrl}/student/attempts/${attempt.id}/submit`, { method: 'POST', headers: studentAuth });
+    assert.equal(submitted.status, 200);
+    const result = (await submitted.json()).data;
+    assert.equal(result.score, -question.negativeMarks);
+    assert.equal(result.answers[0].marksAwarded, -question.negativeMarks);
+  });
+
+  it('lists and starts published legacy tests without isArchived while blocking archived tests', async () => {
+    const studentAuth = { Authorization: `Bearer ${studentToken}` };
+    const Question = require('../src/models/Question');
+    const MockTest = require('../src/models/MockTest');
+    const question = await Question.findOne({ status: 'published' });
+    const legacy = await MockTest.collection.insertOne({
+      title: 'Legacy published mock test', slug: `legacy-${Date.now()}`, description: '', difficulty: 'mixed',
+      durationMinutes: 5, totalQuestions: 1, totalMarks: 1, negativeMarkingEnabled: true,
+      questions: [question._id], isPublished: true, isFeatured: false, companyTags: [], createdAt: new Date(), updatedAt: new Date(),
+    });
+    const archived = await MockTest.collection.insertOne({
+      title: 'Explicitly archived mock test', slug: `archived-${Date.now()}`, description: '', difficulty: 'mixed',
+      durationMinutes: 5, totalQuestions: 1, totalMarks: 1, negativeMarkingEnabled: true,
+      questions: [question._id], isPublished: true, isArchived: true, isFeatured: false, companyTags: [], createdAt: new Date(), updatedAt: new Date(),
+    });
+    const catalog = await fetch(`${baseUrl}/mock-tests`);
+    const tests = (await catalog.json()).data;
+    assert.ok(tests.some((test) => String(test._id) === String(legacy.insertedId)));
+    assert.ok(!tests.some((test) => String(test._id) === String(archived.insertedId)));
+    const start = await fetch(`${baseUrl}/student/mock-tests/${legacy.insertedId}/start`, { method: 'POST', headers: studentAuth });
+    assert.equal(start.status, 201);
+    assert.equal((await fetch(`${baseUrl}/student/mock-tests/${archived.insertedId}/start`, { method: 'POST', headers: studentAuth })).status, 404);
   });
 
   it('CSV parser handles quoted commas correctly', () => {

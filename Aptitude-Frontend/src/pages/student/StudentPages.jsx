@@ -6,9 +6,12 @@ import StatCard from '../../components/ui/StatCard';
 import Card from '../../components/ui/Card';
 import Badge from '../../components/ui/Badge';
 import Button from '../../components/ui/Button';
-import { DemoDataNotice, ErrorBanner, LoadingState } from '../../components/ui/StateViews';
+import { DemoDataNotice, ErrorBanner } from '../../components/ui/StateViews';
 import { DifficultyBreakdownCard, ScoreTrendChart, TopicAccuracyBars } from '../../components/ui/Charts';
 import { useAuth } from '../../context/AuthContext';
+
+export { default as StudentMockTestsPage } from './StudentMockTestsPage';
+export { default as StudentHistoryPage } from './StudentHistoryPage';
 
 export function StudentOverviewPage() {
   const [backendStatus, setBackendStatus] = useState({ hasRealAttempts: false });
@@ -73,99 +76,6 @@ export function StudentOverviewPage() {
       </div>
 
       <TopicAccuracyBars items={metrics.topicPerformance} />
-    </div>
-  );
-}
-
-export function StudentMockTestsPage() {
-  const [tests, setTests] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    apiRequest('/mock-tests')
-      .then((res) => setTests(res.data || []))
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
-  }, []);
-
-  return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold text-slate-900">My Mock Tests</h2>
-        <p className="text-sm text-slate-600">
-          Published mock tests available to your account. Interactive test engine arrives in Phase 2.
-        </p>
-      </div>
-      <ErrorBanner message={error} />
-      {loading ? (
-        <LoadingState label="Loading mock tests..." />
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {tests.map((test) => (
-            <Card key={test._id} className="flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <Badge tone="blue" className="capitalize">{test.difficulty}</Badge>
-                  <span className="text-xs font-mono-metric text-slate-500">{test.durationMinutes} mins</span>
-                </div>
-                <h3 className="mt-3 text-lg font-bold text-slate-900">{test.title}</h3>
-                <p className="mt-1.5 text-sm text-slate-600">{test.description}</p>
-              </div>
-              <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between">
-                <span className="text-xs text-slate-500 font-mono-metric">
-                  {test.totalQuestions} Qs · {test.totalMarks} Marks
-                </span>
-                <Button size="sm" variant="subtle" disabled title="Test runner launches in Phase 2">
-                  Phase 2 Runner
-                </Button>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function StudentHistoryPage() {
-  return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-2xl font-bold text-slate-900">Test History</h2>
-        <p className="text-sm text-slate-600">Chronological log of completed mock test attempts.</p>
-      </div>
-      <DemoDataNotice message={DEMO_DATA_BANNER} />
-      <Card padding="p-0" className="overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                <th className="px-5 py-3.5">Mock Test</th>
-                <th className="px-5 py-3.5">Date</th>
-                <th className="px-5 py-3.5">Score</th>
-                <th className="px-5 py-3.5">Accuracy</th>
-                <th className="px-5 py-3.5">Time Taken</th>
-                <th className="px-5 py-3.5">Percentile</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-sm">
-              {DEMO_STUDENT_METRICS.recentHistory.map((row) => (
-                <tr key={row.id} className="hover:bg-slate-50/70">
-                  <td className="px-5 py-3.5 font-medium text-slate-900">{row.testTitle}</td>
-                  <td className="px-5 py-3.5 text-slate-600 font-mono-metric text-xs">{row.date}</td>
-                  <td className="px-5 py-3.5 font-mono-metric font-semibold text-slate-900">{row.score}</td>
-                  <td className="px-5 py-3.5">
-                    <Badge tone="teal">{row.accuracy}</Badge>
-                  </td>
-                  <td className="px-5 py-3.5 text-slate-600 font-mono-metric text-xs">{row.duration}</td>
-                  <td className="px-5 py-3.5 font-mono-metric text-blue-700 font-semibold">{row.percentile}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </Card>
     </div>
   );
 }

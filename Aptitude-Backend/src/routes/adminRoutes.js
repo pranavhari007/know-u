@@ -42,6 +42,8 @@ router.delete('/questions/:id', questionController.deleteQuestion);
 router.post('/questions/import', upload.single('file'), questionController.importQuestions);
 
 router.get('/mock-tests', mockTestController.listAdminMockTests);
+router.post('/mock-tests/:id/publish', mockTestController.publishMockTest);
+router.post('/mock-tests/:id/archive', mockTestController.archiveMockTest);
 router.post(
   '/mock-tests',
   validateBody([
