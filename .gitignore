@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/
+coverage/
+.env
+.env.*
+!.env.example
+*.log
+_phase3_sync_backup_20261204/
+/aptitude_questions_500_import_ready.csv
